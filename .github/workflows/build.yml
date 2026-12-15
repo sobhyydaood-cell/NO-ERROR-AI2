@@ -1,0 +1,94 @@
+
+name: Build NO ERROR AI APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;37.0.0"
+
+      - name: Extract uploaded ZIP
+        shell: bash
+        run: |
+          set -e
+
+          if ! find . -name settings.gradle -o -name settings.gradle.kts | grep -q .; then
+            ZIP_FILE=$(find . -type f -iname "*.zip" \
+              -not -path "./.git/*" -print -quit)
+
+            if [ -z "$ZIP_FILE" ]; then
+              echo "ERROR: Android ZIP not found"
+              exit 1
+            fi
+
+            mkdir -p extracted_project
+            unzip -o "$ZIP_FILE" -d extracted_project
+          fi
+
+      - name: Locate Android project
+        shell: bash
+        run: |
+          set -e
+
+          SETTINGS=$(find . -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path "./.git/*" \
+            -not -path "*/build/*" \
+            -print -quit)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: No Android Gradle project found"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Build Android APK
+        shell: bash
+        run: |
+          set -e
+          cd "$PROJECT_DIR"
+
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew --no-daemon assembleDebug
+          else
+            echo "ERROR: Gradle wrapper (gradlew) is missing"
+            exit 1
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NO-ERROR-AI-debug-apk
+          path: "**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
+          retention-days: 7
